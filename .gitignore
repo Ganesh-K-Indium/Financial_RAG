@@ -1,0 +1,6 @@
+/.DS_Store
+/.env
+/10k_PDFs
+/data
+/venv
+__pycache__/

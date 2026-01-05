@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""
+Financial RAG Agent runner script.
+Provides a clean entry point for the agent.
+"""
+import sys
+from pathlib import Path
+
+# Add project root to path
+project_root = Path(__file__).parent.parent
+sys.path.insert(0, str(project_root))
+
+from financial_rag.main import main
+
+if __name__ == "__main__":
+    main()

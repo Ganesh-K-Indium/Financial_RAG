@@ -1,0 +1,36 @@
+# Financial RAG Agent Dependencies
+
+# Core
+langgraph>=0.2.0
+langchain>=0.2.0
+langchain-openai>=0.1.0
+
+# Vector Database
+qdrant-client>=1.9.0
+
+# OpenAI
+openai>=1.30.0
+
+# Async SQLite Persistence
+aiosqlite>=0.20.0
+
+# Optional: Mem0 Cloud Memory (set MEM0_API_KEY to use)
+mem0ai>=0.1.0
+
+# PDF Processing
+pymupdf>=1.24.0  # Also known as fitz
+Pillow>=10.0.0
+
+# Utilities
+python-dotenv>=1.0.0
+pydantic>=2.0.0
+
+# Optional: OCR support
+# pytesseract>=0.3.10
+# pdf2image>=1.17.0
+
+# Optional: For development
+pytest>=8.0.0
+pytest-asyncio>=0.23.0
+black>=24.0.0
+ruff>=0.4.0
