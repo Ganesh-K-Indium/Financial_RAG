@@ -100,6 +100,16 @@ class SmartChunker:
         "guidance", "outlook", "forecast"
     ]
     
+    # Footnote patterns to detect and preserve
+    FOOTNOTE_PATTERNS = [
+        r'\(\d+\)',  # (1), (2), etc.
+        r'\[\d+\]',  # [1], [2], etc.
+        r'Note\s+\d+',  # Note 1, Note 2, etc.
+        r'Footnote\s+\d+',  # Footnote 1, etc.
+        r'See\s+Note\s+\d+',  # See Note 1, etc.
+        r'\*+',  # *, **, etc. for table footnotes
+    ]
+    
     def __init__(self, config: Optional[ChunkingConfig] = None):
         """Initialize the chunker with configuration."""
         self.config = config or ChunkingConfig()
@@ -614,7 +624,15 @@ class SmartChunker:
         company: str,
         year: str
     ) -> str:
-        """Create embedding text for a table."""
+        """
+        Create embedding text for a table with enhanced context.
+        
+        Human analysts understand tables in context of:
+        - What the table shows (revenue, assets, etc.)
+        - Column headers (time periods, metrics)
+        - Row labels (line items)
+        - Footnote references (critical context)
+        """
         table_type = table.metadata.get("table_type", "financial data")
         headers = table.metadata.get("headers", [])
         
@@ -627,12 +645,48 @@ class SmartChunker:
         if headers:
             parts.append(f"Columns: {', '.join(str(h) for h in headers if h)}")
         
-        # Add first few rows as context
+        # Extract and preserve footnote references
+        footnote_refs = self._extract_footnote_references(table.content)
+        if footnote_refs:
+            parts.append(f"Footnotes: {', '.join(footnote_refs)}")
+        
+        # Add first few rows as context with preserved structure
         lines = table.content.split("\n")[2:5]  # Skip header and separator
         if lines:
             parts.append("Data: " + " | ".join(lines))
         
+        # Extract key metrics from table
+        metrics = self._extract_table_metrics(table.content, headers)
+        if metrics:
+            parts.append(f"Key metrics: {', '.join(metrics)}")
+        
         return " | ".join(parts)
+    
+    def _extract_footnote_references(self, text: str) -> List[str]:
+        """Extract footnote references from text."""
+        references = []
+        for pattern in self.FOOTNOTE_PATTERNS:
+            matches = re.findall(pattern, text, re.IGNORECASE)
+            references.extend(matches)
+        return list(set(references))[:10]  # Limit to 10 unique refs
+    
+    def _extract_table_metrics(self, content: str, headers: List[str]) -> List[str]:
+        """Extract key financial metrics mentioned in table."""
+        metrics = []
+        content_lower = content.lower()
+        
+        # Common financial statement line items
+        key_items = [
+            "revenue", "sales", "income", "ebitda", "earnings",
+            "assets", "liabilities", "equity", "cash", "debt",
+            "margin", "growth", "return", "ratio"
+        ]
+        
+        for item in key_items:
+            if item in content_lower:
+                metrics.append(item)
+        
+        return metrics[:8]  # Limit to 8 metrics
     
     def _has_financial_data(self, text: str) -> bool:
         """Check if text contains financial data."""

@@ -11,7 +11,10 @@ from ..nodes import (
     search_web,
     analyze_financial,
     get_feedback,
-    synthesize
+    synthesize,
+    calculate_financial_metrics,
+    extract_precise_data,
+    plan_analysis
 )
 from ..edges import (
     route_after_analysis,
@@ -26,17 +29,24 @@ def build_graph(with_memory: bool = True) -> StateGraph:
     """
     Build the complete Financial RAG Agent graph.
     
-    The graph implements the following flow:
+    The enhanced graph implements intelligent analyst-like workflow:
     
     ```
     START → analyzer → [complexity check]
-                          ├── high → human_loop
+                          ├── high → planner → data_extractor
                           └── normal → retriever
     
     retriever → [quality check]
                   ├── low (< 0.6) → web_search
-                  ├── marginal (0.6-0.8) → human_loop
-                  └── high (≥ 0.8) → analyst
+                  ├── marginal (0.6-0.8) → data_extractor (for precise data)
+                  └── high (≥ 0.8) → calculator (if metrics needed) → analyst
+    
+    data_extractor → [targeted extraction from footnotes/tables]
+                      → calculator → analyst
+    
+    calculator → [performs financial calculations]
+                  ├── missing data → web_search
+                  └── success → analyst
     
     web_search → [combined quality check]
                    ├── low (< 0.5) → human_loop
@@ -63,9 +73,12 @@ def build_graph(with_memory: bool = True) -> StateGraph:
     # Create the state graph
     workflow = StateGraph(AgentState)
     
-    # ==================== Add Nodes ====================
+    # ==================== Add All Nodes ====================
     workflow.add_node("analyzer", analyze_query)
+    workflow.add_node("planner", plan_analysis)  # NEW: Planning for complex queries
     workflow.add_node("retriever", retrieve_qdrant)
+    workflow.add_node("data_extractor", extract_precise_data)  # NEW: Targeted extraction
+    workflow.add_node("calculator", calculate_financial_metrics)  # NEW: Financial calculations
     workflow.add_node("web_search", search_web)
     workflow.add_node("analyst", analyze_financial)
     workflow.add_node("human_loop", get_feedback)
@@ -76,23 +89,107 @@ def build_graph(with_memory: bool = True) -> StateGraph:
     
     # ==================== Add Conditional Edges ====================
     
-    # After analyzer: route based on complexity
+    # After analyzer: route based on complexity and query type
+    def route_after_analyzer(state: AgentState) -> str:
+        next_action = state.get("next_action", "retriever")
+        complexity = state.get("query_analysis", {}).get("complexity", 5)
+        
+        # Very complex queries benefit from planning
+        if complexity >= 8:
+            return "planner"
+        
+        # Otherwise use analyzer's decision or default to retriever
+        if next_action == "human_loop":
+            return "human_loop"
+        return "retriever"
+    
     workflow.add_conditional_edges(
         "analyzer",
-        route_after_analysis,
+        route_after_analyzer,
         {
+            "planner": "planner",
             "human_loop": "human_loop",
             "retriever": "retriever"
         }
     )
     
-    # After retriever: route based on quality
+    # After planner: usually go to data extraction
+    workflow.add_edge("planner", "data_extractor")
+    
+    # After retriever: route based on quality and query needs
+    def route_after_retriever(state: AgentState) -> str:
+        next_action = state.get("next_action", "analyst")
+        quality = state.get("quality_scores", {}).get("retrieval_quality", 0.5)
+        query_analysis = state.get("query_analysis", {})
+        intent = query_analysis.get("intent", "general")
+        
+        # Check if we need specific data extraction (footnotes, tables)
+        requires_precise_data = intent in ["metrics", "comparison"] or \
+                               "notes" in query_analysis.get("required_statements", [])
+        
+        if quality < 0.6:
+            return "web_search"
+        elif quality < 0.8 or requires_precise_data:
+            return "data_extractor"
+        else:
+            # Check if calculations are needed
+            if intent == "metrics" or "calculation" in state.get("original_query", "").lower():
+                return "calculator"
+            return "analyst"
+    
     workflow.add_conditional_edges(
         "retriever",
-        route_after_retrieval,
+        route_after_retriever,
         {
             "web_search": "web_search",
-            "human_loop": "human_loop",
+            "data_extractor": "data_extractor",
+            "calculator": "calculator",
+            "analyst": "analyst"
+        }
+    )
+    
+    # After data_extractor: usually go to calculator or analyst
+    def route_after_data_extractor(state: AgentState) -> str:
+        next_action = state.get("next_action", "analyst")
+        
+        # If calculator is explicitly set as next, go there
+        if next_action == "calculator":
+            return "calculator"
+        elif next_action == "web_search":
+            return "web_search"
+        
+        # Check if we have calculation needs
+        query = state.get("original_query", "").lower()
+        calc_keywords = ["calculate", "ratio", "margin", "growth", "return", "compare"]
+        if any(kw in query for kw in calc_keywords):
+            return "calculator"
+        
+        return "analyst"
+    
+    workflow.add_conditional_edges(
+        "data_extractor",
+        route_after_data_extractor,
+        {
+            "calculator": "calculator",
+            "web_search": "web_search",
+            "analyst": "analyst"
+        }
+    )
+    
+    # After calculator: usually go to analyst (unless missing data)
+    def route_after_calculator(state: AgentState) -> str:
+        next_action = state.get("next_action", "analyst")
+        
+        if next_action == "web_search":
+            return "web_search"
+        
+        return "analyst"
+    
+    workflow.add_conditional_edges(
+        "calculator",
+        route_after_calculator,
+        {
+            "web_search": "web_search",
             "analyst": "analyst"
         }
     )
@@ -124,6 +221,8 @@ def build_graph(with_memory: bool = True) -> StateGraph:
         {
             "analyzer": "analyzer",
             "retriever": "retriever",
+            "data_extractor": "data_extractor",
+            "calculator": "calculator",
             "web_search": "web_search",
             "analyst": "analyst",
             "synthesizer": "synthesizer",

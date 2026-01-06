@@ -35,15 +35,63 @@ def analyze_financial(state: AgentState) -> Dict[str, Any]:
     web_results = state.get("web_results", [])
     conversation_history = state.get("conversation_history", [])
     
+    # Extract structured metrics from web results for better analysis
+    structured_data = {}
+    for web_result in web_results:
+        # Check if this result has structured metrics
+        if "structured_metrics" in web_result:
+            company = web_result.get("company", "Unknown")
+            year = web_result.get("year", "Unknown")
+            key = f"{company}_{year}"
+            
+            if key not in structured_data:
+                structured_data[key] = {
+                    "company": company,
+                    "year": year,
+                    "metrics": {},
+                    "source": web_result.get("url", "")
+                }
+            
+            # Merge metrics
+            for metric_name, metric_data in web_result.get("structured_metrics", {}).items():
+                if metric_name not in structured_data[key]["metrics"]:
+                    structured_data[key]["metrics"][metric_name] = metric_data
+        
+        # Also check time_series data
+        if "time_series" in web_result:
+            for company, years_data in web_result.get("time_series", {}).items():
+                for year, metrics in years_data.items():
+                    key = f"{company}_{year}"
+                    if key not in structured_data:
+                        structured_data[key] = {
+                            "company": company,
+                            "year": year,
+                            "metrics": {},
+                            "source": web_result.get("url", "")
+                        }
+                    structured_data[key]["metrics"].update(metrics)
+    
     # Convert web results to document format for unified processing
     for web_result in web_results:
+        content = web_result.get("content", "")
+        
+        # Enrich content with structured metrics if available
+        if "structured_metrics" in web_result:
+            metrics_summary = "\\n\\nExtracted Financial Metrics:\\n"
+            for metric, data in web_result.get("structured_metrics", {}).items():
+                if data.get("values"):
+                    avg_val = sum(data["values"]) / len(data["values"])
+                    metrics_summary += f"- {metric}: {avg_val:.2f} {data.get('unit', 'M')}\\n"
+            content += metrics_summary
+        
         all_docs.append({
             "id": f"web_{hash(web_result.get('url', ''))}",
-            "content": web_result.get("content", ""),
+            "content": content,
             "metadata": {
                 "source": web_result.get("url", ""),
                 "source_type": web_result.get("source_type", "web"),
-                "title": web_result.get("title", "")
+                "title": web_result.get("title", ""),
+                "has_structured_data": "structured_metrics" in web_result
             },
             "score": web_result.get("relevance_score", 0.5),
             "source": "web"
@@ -52,12 +100,25 @@ def analyze_financial(state: AgentState) -> Dict[str, Any]:
     # Get user preferences for formatting
     prefs = state.get("learned_prefs", {})
     
-    # Build the analysis prompt
+    # Build the analysis prompt with structured data
     prompt = PromptTemplates.get_analysis_prompt(
         query=state["original_query"],
         documents=all_docs,
         quality_scores=state.get("quality_scores", {})
     )
+    
+    # Add structured financial data if available
+    if structured_data:
+        prompt += "\\n\\n=== STRUCTURED FINANCIAL DATA (High Confidence) ===\\n"
+        for key, data in structured_data.items():
+            prompt += f"\\n{data['company']} - FY{data['year']}:\\n"
+            for metric, value in data["metrics"].items():
+                if isinstance(value, dict):
+                    avg = sum(value.get("values", [0])) / len(value.get("values", [1]))
+                    prompt += f"  - {metric}: {avg:.2f} {value.get('unit', 'M')}\\n"
+                else:
+                    prompt += f"  - {metric}: {value}\\n"
+            prompt += f"Source: {data['source']}\\n"
     
     # Add conversation history context if available
     if conversation_history:

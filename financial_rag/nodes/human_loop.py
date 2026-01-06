@@ -224,14 +224,28 @@ def determine_next_from_feedback(feedback: str, state: AgentState) -> str:
     feedback_lower = feedback.lower()
     current_node = state.get("current_node", "")
     
-    # Check for specific instructions
-    if any(word in feedback_lower for word in ["search more", "find more", "need more data"]):
+    # Check for web search requests (PRIORITY)
+    if any(phrase in feedback_lower for phrase in [
+        "get more data from web", "search web", "find more data", 
+        "web search", "search more", "need more data", "get more",
+        "search online", "look online", "check web"
+    ]):
         return "web_search"
     
-    if any(word in feedback_lower for word in ["reanalyze", "try again", "different approach"]):
+    # Check for data extraction requests
+    if any(word in feedback_lower for word in ["extract", "get specific", "find footnote", "check notes"]):
+        return "data_extractor"
+    
+    # Check for calculation requests
+    if any(word in feedback_lower for word in ["calculate", "compute", "math", "formula"]):
+        return "calculator"
+    
+    # Check for reanalysis
+    if any(word in feedback_lower for word in ["reanalyze", "try again", "different approach", "restart"]):
         return "analyzer"
     
-    if any(word in feedback_lower for word in ["looks good", "proceed", "continue"]):
+    # Check for approval
+    if any(word in feedback_lower for word in ["looks good", "proceed", "continue", "yes"]):
         return determine_next_after_approval(current_node, state)
     
     # Default: continue to next logical step

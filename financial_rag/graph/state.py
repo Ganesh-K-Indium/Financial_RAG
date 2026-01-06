@@ -79,6 +79,17 @@ class AgentState(TypedDict):
     peer_comparison: Optional[Dict[str, Any]]
     risk_factors: List[str]
     
+    # ============== Analysis Planning ==============
+    analysis_plan: Optional[Dict[str, Any]]  # Decomposed plan for complex queries
+    completed_requirements: Annotated[List[str], operator.add]  # Track completed data reqs
+    pending_calculations: List[Dict[str, Any]]  # Calculations waiting for data
+    calculation_results: Dict[str, Any]  # Completed calculations
+    
+    # ============== Precise Data Extraction ==============
+    extraction_targets: List[Dict[str, Any]]  # Specific footnotes, tables to target
+    extraction_results: Dict[str, Any]  # Results from targeted extraction
+    data_gaps: List[str]  # Missing data that needs external sources
+    
     # ============== Human Interaction ==============
     human_feedback: Optional[str]
     feedback_history: Annotated[List[Dict[str, Any]], operator.add]
